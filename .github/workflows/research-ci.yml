@@ -1,0 +1,58 @@
+name: Alpaca Quant research CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# CI must never have repository write access or broker credentials.
+permissions:
+  contents: read
+
+jobs:
+  research-checks:
+    name: Python + Go checks (no trading)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ALLOW_LIVE_TRADING: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+
+      - name: Install research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev]'
+
+      - name: Python lint
+        run: ruff check python
+
+      - name: Python tests
+        run: python -m pytest python/tests -q
+
+      - name: Go vet and tests
+        working-directory: go
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Verify Go formatting without modifying files
+        run: |
+          unformatted=$(find go -name '*.go' -type f -print0 | xargs -0 gofmt -l)
+          if [ -n "$unformatted" ]; then
+            printf 'Go source needs formatting:\n%s\n' "$unformatted"
+            exit 1
+          fi
